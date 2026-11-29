@@ -1,0 +1,9 @@
+[Unit]
+Description=Write the charge limit to the kernel
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/charge-controld --apply
+
+[Install]
+WantedBy=multi-user.target

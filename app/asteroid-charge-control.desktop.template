@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Categories=Applications;
+Exec=asteroid-charge-control
+Icon=ios-battery-charging
+X-Asteroid-Center-Color=#2E7D4F
+X-Asteroid-Outer-Color=#04140B

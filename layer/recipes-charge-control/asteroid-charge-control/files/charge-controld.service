@@ -1,0 +1,13 @@
+[Unit]
+Description=Charge limit
+
+[Service]
+Type=dbus
+BusName=org.asteroidos.ChargeControl
+ExecStart=/usr/libexec/charge-controld
+StateDirectory=charge-control
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateNetwork=yes

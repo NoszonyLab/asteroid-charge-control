@@ -11,7 +11,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 is() { [ "$2" = "$3" ] || fail "$1: expected '$3', got '$2'"; }
 state() { "$program" --state; }
 field() { state | sed -E "s/.*\"$1\":\"?([^\",}]*).*/\1/"; }
-config=$CHARGE_CONTROL_ROOT/var/lib/charge-control/limit
+config=$CHARGE_CONTROL_ROOT/var/lib/charge-control/setting
 
 echo 57 > "$b/battery/capacity"; echo Discharging > "$b/battery/status"; echo 0 > "$b/wireless/online"
 is "no limit in the kernel" "$(field supported)" false
@@ -28,12 +28,19 @@ is "hysteresis" "$(cat "$b/battery/batt_full_capacity_hyst")" 5
 is applied "$(field applied)" true
 
 "$program" --set 80
-is stored "$(cat "$config")" 80
-for bad in 79 0 101 -1 x; do "$program" --set "$bad" 2>/dev/null && fail "took $bad"; done
-is "still stored" "$(cat "$config")" 80
-"$program" --set 100
+is stored "$(cat "$config")" "on 80"
+for bad in 79 0 100 101 -1 x; do "$program" --set "$bad" 2>/dev/null && fail "took $bad"; done
+is "still stored" "$(cat "$config")" "on 80"
+"$program" --set off
 is "no limit" "$(cat "$b/battery/batt_full_capacity")" 100
 is "no limit applied" "$(field applied)" true
+is "turned off" "$(field enabled)" false
+is "the limit to go back to" "$(field limit)" 80
+"$program" --apply; is "off after a boot" "$(cat "$b/battery/batt_full_capacity")" 100
+if [ "$(id -u)" != 0 ]; then
+    chmod 555 "$(dirname "$config")"; "$program" --set 95 2>/dev/null && fail "set what it could not store"
+    is "taken back" "$(cat "$b/battery/batt_full_capacity")" 100; chmod 755 "$(dirname "$config")"
+fi
 echo 100 > "$b/battery/batt_full_capacity"; "$program" --set 85; echo 100 > "$b/battery/batt_full_capacity"
 is "after a boot" "$(field applied)" false
 "$program" --apply; is "written again" "$(cat "$b/battery/batt_full_capacity")" 85

@@ -10,38 +10,42 @@ Application {
     outerColor: "#04140B"
 
     readonly property var limits: [80, 85, 90, 95]
-    readonly property int noLimit: 100
 
     // Nothing until the first answer.
     property var battery: null
-    property string problem: ""
+    property string readProblem: ""
+    property string setProblem: ""
     property bool awake: Qt.application.active
-    property bool limited: battery !== null && battery.limit !== noLimit
-    // What turning the limit on goes back to.
-    property int lastLimit: 90
 
-    onAwakeChanged: if (awake) refresh()
+    onAwakeChanged: {
+        if (!awake)
+            return
+        setProblem = ""
+        refresh()
+    }
 
     function refresh() {
         service.typedCall("GetState", [], function (json) {
             battery = JSON.parse(json)
-            if (limited)
-                lastLimit = battery.limit
+            readProblem = ""
         }, function (error, message) {
             console.warn("charge-control:", message || error)
             battery = null
-            problem = message || error
+            readProblem = message || error
         })
     }
 
-    function set(limit) {
-        service.typedCall("SetLimit", [{ "type": "u", "value": limit }], function () {
-            problem = ""
+    function set(enabled, limit) {
+        setProblem = ""
+        service.typedCall("Set", [
+            { "type": "b", "value": enabled },
+            { "type": "u", "value": limit }
+        ], function () {
             refresh()
         }, function (error, message) {
             console.warn("charge-control:", message || error)
             //% "The setting could not be changed."
-            problem = qsTrId("id-failed")
+            setProblem = qsTrId("id-failed")
             refresh()
         })
     }
@@ -85,13 +89,13 @@ Application {
 
     StatusPage {
         visible: app.battery === null || !app.battery.supported
-        icon: app.battery === null && app.problem === "" ? "ios-sync" : "ios-battery-dead"
+        icon: app.battery === null && app.readProblem === "" ? "ios-sync" : "ios-battery-dead"
         text: {
             if (app.battery !== null) {
                 //% "<h3>No limit</h3>This kernel has no charge limit."
                 return qsTrId("id-unsupported")
             }
-            if (app.problem !== "") {
+            if (app.readProblem !== "") {
                 //% "<h3>No answer</h3>The service does not run."
                 return qsTrId("id-no-service")
             }
@@ -108,7 +112,7 @@ Application {
             anchors.horizontalCenter: parent.horizontalCenter
             y: Dims.h(10)
             font.pixelSize: Dims.l(17)
-            text: app.battery !== null ? app.battery.capacity + "%" : ""
+            text: app.battery !== null ? (app.battery.capacity < 0 ? "?" : app.battery.capacity) + "%" : ""
         }
 
         Label {
@@ -131,7 +135,8 @@ Application {
                 model: app.limits
 
                 Rectangle {
-                    readonly property bool chosen: app.battery !== null && app.battery.limit === modelData
+                    readonly property bool chosen: app.battery !== null && app.battery.enabled
+                                                   && app.battery.limit === modelData
                     width: Dims.l(18)
                     height: width
                     radius: width / 2
@@ -148,7 +153,7 @@ Application {
                     MouseArea {
                         id: press
                         anchors.fill: parent
-                        onClicked: app.set(modelData)
+                        onClicked: app.set(true, modelData)
                     }
                 }
             }
@@ -164,13 +169,15 @@ Application {
             font.pixelSize: Dims.l(5)
             opacity: 0.8
             text: {
-                if (app.problem !== "")
-                    return app.problem
-                if (app.battery !== null && !app.battery.applied) {
+                if (app.battery === null)
+                    return ""
+                if (app.setProblem !== "")
+                    return app.setProblem
+                if (!app.battery.applied) {
                     //% "The kernel does not have this setting."
                     return qsTrId("id-not-applied")
                 }
-                return app.limited
+                return app.battery.enabled
                        //% "Stops charging at %1%"
                        ? qsTrId("id-stops").arg(app.battery.limit)
                        //% "Charges to 100%"
@@ -183,9 +190,9 @@ Application {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Dims.h(5)
             width: Dims.l(17)
-            iconName: app.limited ? "ios-battery-charging" : "ios-battery-full"
-            opacity: app.limited ? 1 : 0.5
-            onClicked: app.set(app.limited ? app.noLimit : app.lastLimit)
+            iconName: app.battery !== null && app.battery.enabled ? "ios-battery-charging" : "ios-battery-full"
+            opacity: app.battery !== null && app.battery.enabled ? 1 : 0.5
+            onClicked: app.set(!app.battery.enabled, app.battery.limit)
         }
     }
 }

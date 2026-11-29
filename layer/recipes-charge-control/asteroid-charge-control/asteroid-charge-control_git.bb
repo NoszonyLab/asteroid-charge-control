@@ -1,4 +1,3 @@
-SUMMARY = "Charge limit for AsteroidOS"
 HOMEPAGE = "https://github.com/NoszonyLab/asteroid-charge-control"
 LICENSE = "GPL-3.0-or-later"
 LIC_FILES_CHKSUM = "file://COPYING;md5=1ebbd3e34237af26da5dc08a4e440464"
@@ -14,6 +13,9 @@ PV = "0.1.0+git"
 
 require recipes-asteroid/asteroid-apps/asteroid-app.inc
 inherit systemd pkgconfig
+
+# After the .inc, which sets its own.
+SUMMARY = "Charge limit for AsteroidOS"
 
 DEPENDS += "systemd"
 RDEPENDS:${PN} += "nemo-qml-plugin-dbus"

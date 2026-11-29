@@ -2,6 +2,10 @@
 
 An app for [AsteroidOS](https://asteroidos.org) that stops charging the watch at 80, 85, 90 or 95 %.
 
+| Limit on | Limit off |
+|---|---|
+| ![App with a limit of 90 %](docs/app.png) | ![App with the limit off](docs/app-off.png) |
+
 The Wear OS version is [wear-charge-control](https://github.com/NoszonyLab/wear-charge-control).
 
 ## Requirements

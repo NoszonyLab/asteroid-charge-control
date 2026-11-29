@@ -15,11 +15,12 @@
 #include <systemd/sd-event.h>
 #include <unistd.h>
 
+#define NAME "org.asteroidos.ChargeControl"
 #define BATTERY "/sys/class/power_supply/battery/"
 #define LIMIT BATTERY "batt_full_capacity"
 #define HYSTERESIS BATTERY "batt_full_capacity_hyst"
 #define CONFIG_DIR "/var/lib/charge-control"
-#define CONFIG CONFIG_DIR "/limit"
+#define CONFIG CONFIG_DIR "/setting"
 
 /* Charging resumes this far below the limit. */
 #define RESUME_BELOW 5
@@ -65,6 +66,7 @@ static int read_number(const char *path, long *value)
 static int write_number(const char *path, long value)
 {
     char full[256], buf[32];
+    ssize_t n;
     int fd, len, r = 0;
 
     snprintf(full, sizeof(full), "%s%s", root, path);
@@ -72,27 +74,46 @@ static int write_number(const char *path, long value)
     if (fd < 0)
         return -errno;
     len = snprintf(buf, sizeof(buf), "%ld\n", value);
-    if (write(fd, buf, len) != len)
-        r = errno ? -errno : -EIO;
+    n = write(fd, buf, len);
+    if (n != len)
+        r = n < 0 ? -errno : -EIO;
     if (close(fd) < 0 && r == 0)
         r = -errno;
     return r;
 }
 
+/* What the user chose. Turned off, it keeps the limit to go back to. */
+struct setting {
+    int enabled;
+    long limit;
+};
+
 static int valid(long limit)
 {
-    return limit == 80 || limit == 85 || limit == 90 || limit == 95 || limit == NO_LIMIT;
+    return limit == 80 || limit == 85 || limit == 90 || limit == 95;
 }
 
-static long load(void)
+static struct setting load(void)
 {
-    long limit;
+    struct setting s = { 1, DEFAULT_LIMIT }, stored;
+    char buf[64], state[8];
 
-    return read_number(CONFIG, &limit) == 0 && valid(limit) ? limit : DEFAULT_LIMIT;
+    if (read_text(CONFIG, buf, sizeof(buf)) == 0 &&
+        sscanf(buf, "%7s %ld", state, &stored.limit) == 2 && valid(stored.limit) &&
+        (!strcmp(state, "on") || !strcmp(state, "off"))) {
+        s.enabled = !strcmp(state, "on");
+        s.limit = stored.limit;
+    }
+    return s;
+}
+
+static long kernel_limit(struct setting s)
+{
+    return s.enabled ? s.limit : NO_LIMIT;
 }
 
 /* Replaced whole, so that a crash leaves the old setting or the new one. */
-static int save(long limit)
+static int save(struct setting s)
 {
     char dir[256], path[256], temporary[256];
     FILE *f;
@@ -106,7 +127,7 @@ static int save(long limit)
     f = fopen(temporary, "we");
     if (!f)
         return -errno;
-    if (fprintf(f, "%ld\n", limit) < 0 || fflush(f) != 0 || fsync(fileno(f)) < 0)
+    if (fprintf(f, "%s %ld\n", s.enabled ? "on" : "off", s.limit) < 0 || fflush(f) != 0 || fsync(fileno(f)) < 0)
         r = -EIO;
     if (fclose(f) != 0 && r == 0)
         r = -EIO;
@@ -123,18 +144,18 @@ static int supported(void)
 }
 
 /* Whether the kernel has what is asked for; 0 is no limit to it too. */
-static int applied(long limit)
+static int applied(struct setting s)
 {
     long now, hysteresis;
 
     if (read_number(LIMIT, &now) < 0 || read_number(HYSTERESIS, &hysteresis) < 0)
         return 0;
-    if (limit == NO_LIMIT)
+    if (!s.enabled)
         return now == NO_LIMIT || now == 0;
-    return now == limit && hysteresis == RESUME_BELOW;
+    return now == s.limit && hysteresis == RESUME_BELOW;
 }
 
-static int apply(long limit)
+static int apply(struct setting s)
 {
     int r;
 
@@ -142,21 +163,26 @@ static int apply(long limit)
         return -EOPNOTSUPP;
     r = write_number(HYSTERESIS, RESUME_BELOW);
     if (r == 0)
-        r = write_number(LIMIT, limit);
-    if (r == 0 && !applied(limit))
+        r = write_number(LIMIT, kernel_limit(s));
+    if (r == 0 && !applied(s))
         r = -EIO;
     return r;
 }
 
-/* The setting is stored only once the kernel has taken it. */
-static int set_limit(long limit)
+/* Stored only once the kernel has taken it, and taken back if it cannot be. */
+static int set(struct setting s)
 {
+    struct setting before = load();
     int r;
 
-    if (!valid(limit))
+    if (!valid(s.limit))
         return -EINVAL;
-    r = apply(limit);
-    return r < 0 ? r : save(limit);
+    r = apply(s);
+    if (r == 0)
+        r = save(s);
+    if (r < 0 && supported())
+        apply(before);
+    return r;
 }
 
 static int plugged(void)
@@ -177,7 +203,8 @@ static void describe(char *buf, size_t size)
 {
     char status[32];
     const char *what = "idle";
-    long capacity = -1, misc = 0, limit = load();
+    struct setting s = load();
+    long capacity = -1, misc = 0;
 
     read_number(BATTERY "capacity", &capacity);
     read_number(BATTERY "batt_misc_event", &misc);
@@ -192,13 +219,13 @@ static void describe(char *buf, size_t size)
     else if (plugged())
         what = "plugged";
     snprintf(buf, size,
-             "{\"supported\":%s,\"applied\":%s,\"limit\":%ld,\"capacity\":%ld,\"state\":\"%s\"}",
-             supported() ? "true" : "false", applied(limit) ? "true" : "false", limit, capacity, what);
+             "{\"supported\":%s,\"applied\":%s,\"enabled\":%s,\"limit\":%ld,\"capacity\":%ld,\"state\":\"%s\"}",
+             supported() ? "true" : "false", applied(s) ? "true" : "false", s.enabled ? "true" : "false",
+             s.limit, capacity, what);
 }
 
-static int touched(void *userdata)
+static int touched(sd_event_source *idle)
 {
-    sd_event_source *idle = userdata;
     uint64_t now;
 
     sd_event_now(sd_event_source_get_event(idle), CLOCK_MONOTONIC, &now);
@@ -208,23 +235,33 @@ static int touched(void *userdata)
 
 static int method_get_state(sd_bus_message *m, void *userdata, sd_bus_error *error)
 {
-    char state[192];
+    char state[224];
 
     (void)error;
     touched(userdata);
+    /* as when the write at boot failed */
+    if (supported() && !applied(load())) {
+        int r = apply(load());
+
+        if (r < 0)
+            fprintf(stderr, "the limit was not taken: %s\n", strerror(-r));
+    }
     describe(state, sizeof(state));
     return sd_bus_reply_method_return(m, "s", state);
 }
 
-static int method_set_limit(sd_bus_message *m, void *userdata, sd_bus_error *error)
+static int method_set(sd_bus_message *m, void *userdata, sd_bus_error *error)
 {
+    struct setting s;
     uint32_t limit;
-    int r = sd_bus_message_read(m, "u", &limit);
+    int enabled, r = sd_bus_message_read(m, "bu", &enabled, &limit);
 
     if (r < 0)
         return r;
     touched(userdata);
-    r = set_limit(limit);
+    s.enabled = enabled;
+    s.limit = limit;
+    r = set(s);
     if (r < 0)
         return sd_bus_error_set_errno(error, r);
     return sd_bus_reply_method_return(m, "");
@@ -233,15 +270,21 @@ static int method_set_limit(sd_bus_message *m, void *userdata, sd_bus_error *err
 static const sd_bus_vtable vtable[] = {
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("GetState", "", "s", method_get_state, SD_BUS_VTABLE_UNPRIVILEGED),
-    /* 80, 85, 90, 95, or 100 for no limit */
-    SD_BUS_METHOD("SetLimit", "u", "", method_set_limit, SD_BUS_VTABLE_UNPRIVILEGED),
+    /* enabled, and 80, 85, 90 or 95 */
+    SD_BUS_METHOD("Set", "bu", "", method_set, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END
 };
 
 static int leave(sd_event_source *s, uint64_t usec, void *userdata)
 {
+    sd_bus *bus = *(sd_bus **)userdata;
+
     (void)usec;
-    (void)userdata;
+    /* Given back first, so that a later call starts the service again, and
+     * what came before is still answered. */
+    sd_bus_release_name(bus, NAME);
+    while (sd_bus_process(bus, NULL) > 0)
+        ;
     return sd_event_exit(sd_event_source_get_event(s), 0);
 }
 
@@ -254,13 +297,13 @@ static int serve(void)
     int r;
 
     if ((r = sd_event_default(&event)) < 0 || (r = sd_event_now(event, CLOCK_MONOTONIC, &now)) < 0 ||
-        (r = sd_event_add_time(event, &idle, CLOCK_MONOTONIC, now + IDLE_USEC, 0, leave, NULL)) < 0 ||
+        (r = sd_event_add_time(event, &idle, CLOCK_MONOTONIC, now + IDLE_USEC, 0, leave, &bus)) < 0 ||
         (r = sd_bus_open_system(&bus)) < 0 ||
         (r = sd_bus_add_object_vtable(bus, NULL, "/org/asteroidos/ChargeControl",
                                       "org.asteroidos.ChargeControl1", vtable, idle)) < 0 ||
         (r = sd_bus_attach_event(bus, event, 0)) < 0 ||
         (r = sd_bus_set_exit_on_disconnect(bus, 1)) < 0 ||
-        (r = sd_bus_request_name(bus, "org.asteroidos.ChargeControl", 0)) < 0 ||
+        (r = sd_bus_request_name(bus, NAME, 0)) < 0 ||
         (r = sd_event_loop(event)) < 0)
         fprintf(stderr, "%s\n", strerror(-r));
     sd_bus_flush_close_unref(bus);
@@ -271,22 +314,27 @@ static int serve(void)
 
 int main(int argc, char **argv)
 {
-    char state[192];
+    char state[224];
+    struct setting s;
     int r = 0;
 
     if (getenv("CHARGE_CONTROL_ROOT"))
         root = getenv("CHARGE_CONTROL_ROOT");
+    s = load();
     if (argc == 1)
         return serve();
     if (argc == 2 && !strcmp(argv[1], "--apply")) {
-        r = apply(load());
+        r = apply(s);
     } else if (argc == 2 && !strcmp(argv[1], "--state")) {
         describe(state, sizeof(state));
         puts(state);
     } else if (argc == 3 && !strcmp(argv[1], "--set")) {
-        r = set_limit(strtol(argv[2], NULL, 10));
+        s.enabled = strcmp(argv[2], "off") != 0;
+        if (s.enabled)
+            s.limit = strtol(argv[2], NULL, 10);
+        r = set(s);
     } else {
-        fprintf(stderr, "usage: %s [--apply | --state | --set <80|85|90|95|100>]\n", argv[0]);
+        fprintf(stderr, "usage: %s [--apply | --state | --set <80|85|90|95|off>]\n", argv[0]);
         return 2;
     }
     if (r < 0)

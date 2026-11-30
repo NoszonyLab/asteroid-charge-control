@@ -5,10 +5,9 @@ if type systemctl >/dev/null 2>/dev/null; then
 	if [ -n "$D" ]; then
 		OPTS="--root=$D"
 	fi
-	systemctl $OPTS enable charge-control-apply.service
+	systemctl $OPTS --no-reload enable charge-control-apply.service
 	if [ -z "$D" ] && systemctl >/dev/null 2>/dev/null; then
 		systemctl daemon-reload
-		systemctl preset charge-control-apply.service
 		systemctl --no-block restart charge-control-apply.service
 	fi
 fi

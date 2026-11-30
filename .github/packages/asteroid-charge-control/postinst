@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+if type systemctl >/dev/null 2>/dev/null; then
+	OPTS=""
+	if [ -n "$D" ]; then
+		OPTS="--root=$D"
+	fi
+	systemctl $OPTS enable charge-control-apply.service
+	if [ -z "$D" ] && systemctl >/dev/null 2>/dev/null; then
+		systemctl daemon-reload
+		systemctl preset charge-control-apply.service
+		systemctl --no-block restart charge-control-apply.service
+	fi
+fi
+if [ -z "$D" ] && [ -x /sbin/ldconfig ]; then
+	/sbin/ldconfig
+fi

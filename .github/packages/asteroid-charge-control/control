@@ -1,0 +1,10 @@
+Package: asteroid-charge-control
+Version: 1:@VERSION@
+Description: Charge limit for AsteroidOS
+Section: base
+Priority: optional
+Maintainer: NoszonyLab <https://github.com/NoszonyLab>
+License: GPL-3.0-or-later
+Architecture: armv7vehf-neon
+Homepage: https://github.com/NoszonyLab/asteroid-charge-control
+Depends: libasteroidapp6-2 (>= 2.0+65+git0+c1905485d4), libc6 (>= 2.42), libgcc1, libstdc++6, libsystemd0, nemo-qml-plugin-dbus, qtbase (>= 6.11.3), qtdeclarative (>= 6.11.3)

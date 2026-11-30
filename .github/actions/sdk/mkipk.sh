@@ -17,8 +17,11 @@ find "$root" -type f -print0 | while IFS= read -r -d '' file; do
     fi
 done
 find "$root" -type d -exec chmod 755 {} +
+# Without an entry for the directory itself, which would be the root of the watch.
 pack() {
-    tar -C "$1" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" -c . | gzip -n > "$2"
+    find "$1" -mindepth 1 -maxdepth 1 -printf './%f\0' | LC_ALL=C sort -z |
+        tar -C "$1" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
+            --null --no-unquote --files-from=- -c | gzip -n > "$2"
 }
 pack "$work/control" "$work/control.tar.gz"
 pack "$root" "$work/data.tar.gz"

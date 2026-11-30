@@ -1,0 +1,37 @@
+name: AsteroidOS SDK
+description: Installs the SDK of AsteroidOS into /opt/asteroid-sdk, for a script that sources $ASTEROID_SDK_ENV
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare
+      id: prepare
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends libegl1 libgles2 libopengl0 zstd
+        sudo install -d -o "$(id -u)" /opt/asteroid-sdk
+        echo "ASTEROID_SDK_ENV=$GITHUB_ACTION_PATH/env.sh" >> "$GITHUB_ENV"
+        echo "key=$(cat "$GITHUB_ACTION_PATH"/{sdk.lock,install.sh} | sha256sum | cut -c 1-32)" >> "$GITHUB_OUTPUT"
+
+    - name: Cache
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: /opt/asteroid-sdk
+        key: asteroid-sdk-${{ steps.prepare.outputs.key }}
+
+    - name: Install
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        "$GITHUB_ACTION_PATH/install.sh" /opt/asteroid-sdk
+        df -h / | tail -1
+
+    # Before the builds, which could write to it.
+    - name: Save the cache
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: /opt/asteroid-sdk
+        key: asteroid-sdk-${{ steps.prepare.outputs.key }}

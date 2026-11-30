@@ -1,0 +1,13 @@
+The programs of this package are built with these Rust crates. Their source code is on https://crates.io,
+in the versions named here, or at the Git address and commit in the Cargo.lock of the programs.
+{{#each licenses}}
+
+==============================================================================
+{{{name}}}
+
+{{#each used_by}}
+  {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}}  {{{crate.repository}}}{{/if}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

@@ -17,4 +17,5 @@ install -Dm 644 -t "$root/usr/share/dbus-1/system-services" $layer/files/org.ast
 install -Dm 644 -t "$root/usr/share/dbus-1/system.d" $layer/files/org.asteroidos.ChargeControl.conf
 install -d "$root/usr/lib/systemd/system-preset"
 echo "enable charge-control-apply.service" > "$root/usr/lib/systemd/system-preset/98-asteroid-charge-control.preset"
+sdk_text "$root" asteroid-charge-control COPYING
 sdk_ipk .github/packages/asteroid-charge-control "$root" "$version" "$1"

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 
 project(
 	asteroid-charge-control
-	VERSION 0.1.0
+	VERSION 0.1.1
 	DESCRIPTION "Charge limit for AsteroidOS"
 )
 

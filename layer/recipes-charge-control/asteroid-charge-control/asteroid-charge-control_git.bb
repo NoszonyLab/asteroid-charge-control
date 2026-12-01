@@ -9,7 +9,7 @@ SRC_URI = "${CHARGE_CONTROL_SRC_URI} \
            file://org.asteroidos.ChargeControl.conf \
 "
 SRCREV = "${AUTOREV}"
-PV = "0.1.0+git"
+PV = "0.1.1+git"
 
 require recipes-asteroid/asteroid-apps/asteroid-app.inc
 inherit systemd pkgconfig
